@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>贪吃蛇：蛇行进化 · 可玩原型</title>
+<style>
+  :root {
+    --dark:#0E1A16; --green:#12503F; --accent:#2EC48E; --gold:#F2A61E;
+    --light:#E8F5F0; --grey:#8AA79C; --danger:#E14B4B;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin:0; padding:0; height:100%; background:#07100D; color:var(--light);
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    overflow:hidden; user-select:none;
+  }
+  body { display:flex; align-items:center; justify-content:center; }
+  #stage {
+    position:relative; width:min(100vw, calc(100vh * 0.75));
+    height:min(100vh, calc(100vw * 1.3333));
+    max-width:520px; background:var(--dark); overflow:hidden;
+    box-shadow:0 0 60px rgba(46,196,142,.12);
+  }
+  canvas { display:block; width:100%; height:100%; touch-action:none; }
+
+  /* ---------- HUD ---------- */
+  #hud { position:absolute; inset:0; pointer-events:none; display:flex; flex-direction:column; justify-content:space-between; }
+  #hud.hidden { display:none; }
+  .hud-top { display:flex; gap:6px; padding:8px 10px 0; }
+  .hud-cell {
+    flex:1; background:rgba(14,26,22,.78); border:1px solid rgba(46,196,142,.22);
+    border-radius:10px; padding:4px 8px; display:flex; flex-direction:column;
+  }
+  .hud-cell .label { font-size:10px; color:var(--grey); letter-spacing:.5px; }
+  .hud-cell span:last-child { font-size:16px; font-weight:700; color:var(--light); }
+  .hud-cell.goal { flex:1.5; }
+  .bar { height:5px; background:rgba(255,255,255,.10); border-radius:3px; margin-top:4px; overflow:hidden; }
+  .bar > i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#2EC48E,#7BF3C4); border-radius:3px; transition:width .12s linear; }
+  .hud-combo { padding:0 12px; opacity:.35; transition:opacity .2s; }
+  .hud-combo.active { opacity:1; }
+  .hud-combo span { font-size:12px; font-weight:700; color:var(--gold); }
+  .combo-bar > i { background:linear-gradient(90deg,#F2A61E,#FFE08A); }
+  .hud-bottom { display:flex; justify-content:space-between; align-items:flex-end; padding:0 10px 10px; }
+  .items { display:flex; gap:6px; pointer-events:auto; }
+  .item {
+    position:relative; width:46px; height:46px; border-radius:12px; font-size:19px;
+    background:rgba(18,80,63,.85); border:1px solid rgba(123,243,196,.3);
+    color:var(--light); cursor:pointer; display:flex; align-items:center; justify-content:center;
+  }
+  .item:active { transform:scale(.94); }
+  .item b {
+    position:absolute; right:2px; bottom:0px; font-size:11px; color:var(--gold);
+    text-shadow:0 1px 2px #000;
+  }
+  .item.off { opacity:.3; }
+  .item.on { border-color:var(--accent); box-shadow:0 0 12px rgba(46,196,142,.6); }
+  .item.pause { font-size:17px; }
+
+  /* ---------- 覆盖层 ---------- */
+  .overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:12px; padding:22px;
+    background:rgba(7,16,13,.88); backdrop-filter:blur(3px);
+    pointer-events:auto; z-index:5;
+  }
+  .overlay.hidden { display:none; }
+  .overlay h1 { margin:0; font-size:34px; letter-spacing:2px; line-height:1.1; text-align:center; }
+  .overlay h1 span { display:block; font-size:22px; color:var(--accent); letter-spacing:6px; margin-top:6px; }
+  .overlay h2 { margin:0 0 4px; font-size:22px; }
+  .overlay .sub { margin:0 0 8px; color:var(--grey); font-size:13px; }
+  .overlay .hint { color:#5C736B; font-size:11px; text-align:center; line-height:1.7; margin:6px 0 0; }
+  .btn {
+    width:100%; max-width:300px; padding:13px 16px; border-radius:12px; cursor:pointer;
+    background:rgba(18,80,63,.55); border:1px solid rgba(46,196,142,.45); color:var(--light);
+    font-size:15px; font-weight:600; transition:transform .08s, background .15s;
+  }
+  .btn:active { transform:scale(.97); }
+  .btn.primary { background:linear-gradient(135deg,#2EC48E,#157A5C); border-color:#7BF3C4; color:#05130E; }
+  .btn.ad { background:rgba(242,166,30,.16); border-color:var(--gold); color:var(--gold); }
+  .btn:disabled { opacity:.4; cursor:default; }
+  .panel {
+    width:100%; max-width:360px; max-height:100%; overflow:auto; display:flex;
+    flex-direction:column; align-items:center; gap:10px;
+  }
+  .panel.small { max-width:300px; }
+  .stats { display:flex; gap:10px; margin-top:8px; }
+  .stats > div {
+    background:rgba(18,80,63,.4); border-radius:10px; padding:8px 14px; text-align:center;
+    border:1px solid rgba(46,196,142,.2);
+  }
+  .stats span { display:block; font-size:10px; color:var(--grey); }
+  .stats b { font-size:16px; color:var(--accent); }
+
+  /* 关卡选择 */
+  .grid { display:grid; grid-template-columns:repeat(5,1fr); gap:7px; width:100%; }
+  .lv {
+    aspect-ratio:1; border-radius:10px; background:rgba(18,80,63,.6); color:var(--light);
+    border:1px solid rgba(46,196,142,.35); cursor:pointer; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:2px; padding:0;
+  }
+  .lv b { font-size:15px; }
+  .lv span { font-size:8px; color:var(--gold); letter-spacing:-1px; }
+  .lv.locked { opacity:.28; background:rgba(40,50,48,.7); border-color:#2B3B36; cursor:not-allowed; }
+  .lv.perfect { border-color:var(--gold); box-shadow:0 0 10px rgba(242,166,30,.35); }
+
+  /* 结算 */
+  .stars { font-size:30px; letter-spacing:6px; color:var(--gold); height:38px; }
+  .res-row { display:flex; justify-content:space-between; width:100%; max-width:300px; font-size:14px; padding:3px 2px; }
+  .res-row span { color:var(--grey); }
+  .res-row b { color:var(--light); }
+  .reason { font-size:12px; color:var(--gold); text-align:center; max-width:300px; line-height:1.6; min-height:16px; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game"></canvas>
+
+  <!-- ============ 局内 HUD ============ -->
+  <div id="hud" class="hidden">
+    <div>
+      <div class="hud-top">
+        <div class="hud-cell"><span class="label">分数</span><span id="hud-score">0</span></div>
+        <div class="hud-cell goal">
+          <span class="label" id="hud-goal-label">目标</span>
+          <span id="hud-goal">0 / 6</span>
+          <div class="bar"><i id="hud-goal-bar"></i></div>
+        </div>
+        <div class="hud-cell"><span class="label" id="hud-timer-label">时间</span><span id="hud-timer">0.0s</span></div>
+      </div>
+      <div class="hud-combo" id="hud-combo">
+        <span id="hud-combo-text">连击 ×1.0</span>
+        <div class="bar combo-bar"><i id="hud-combo-bar"></i></div>
+      </div>
+    </div>
+    <div class="hud-bottom">
+      <div class="items">
+        <button class="item" data-item="shield" title="护盾：撞击时自动触发">🛡<b id="cnt-shield">0</b></button>
+        <button class="item" data-item="ghost" title="穿墙（2）">👻<b id="cnt-ghost">0</b></button>
+        <button class="item" data-item="magnet" title="磁铁（3）">🧲<b id="cnt-magnet">0</b></button>
+        <button class="item" data-item="slow" title="减速（4）">🐢<b id="cnt-slow">0</b></button>
+      </div>
+      <button class="item pause" id="btn-pause" title="暂停（空格）">⏸</button>
+    </div>
+  </div>
+
+  <!-- ============ 主界面 ============ -->
+  <div id="screen-home" class="overlay">
+    <h1>贪吃蛇<span>蛇行进化</span></h1>
+    <p class="sub">30 秒上手 · 3 分钟一局</p>
+    <button class="btn primary" id="btn-endless">∞ 无尽模式</button>
+    <button class="btn" id="btn-levels">▶ 关卡挑战（30 关）</button>
+    <div class="stats">
+      <div><span>无尽最高分</span><b id="home-best">0</b></div>
+      <div><span>已得星</span><b id="home-stars">0 / 90</b></div>
+      <div><span>金币</span><b id="home-coins">0</b></div>
+    </div>
+    <p class="hint">PC：方向键 / WASD 移动 · 空格暂停 · 1-4 使用道具 · R 重开<br>手机：在棋盘上滑动即可移动</p>
+  </div>
+
+  <!-- ============ 关卡选择 ============ -->
+  <div id="screen-levels" class="overlay hidden">
+    <div class="panel">
+      <h2>关卡选择</h2>
+      <p class="sub">通关解锁下一关 · 三星 = 用时达标 + 未复活</p>
+      <div id="level-grid" class="grid"></div>
+      <button class="btn" id="btn-levels-back">返回主界面</button>
+    </div>
+  </div>
+
+  <!-- ============ 暂停 ============ -->
+  <div id="screen-pause" class="overlay hidden">
+    <div class="panel small">
+      <h2>已暂停</h2>
+      <p class="sub" id="pause-info">分数 0</p>
+      <button class="btn primary" id="btn-resume">继续游戏</button>
+      <button class="btn" id="btn-restart">重开本局</button>
+      <button class="btn" id="btn-quit">退出到主界面</button>
+    </div>
+  </div>
+
+  <!-- ============ 结算 ============ -->
+  <div id="screen-result" class="overlay hidden">
+    <div class="panel small">
+      <h2 id="res-title">通关！</h2>
+      <div id="res-stars" class="stars">★★★</div>
+      <div class="res-row"><span>本局分数</span><b id="res-score">0</b></div>
+      <div class="res-row"><span>最高分</span><b id="res-best">0</b></div>
+      <div class="res-row"><span>获得金币</span><b id="res-coins">0</b></div>
+      <div class="res-row"><span>最高连击</span><b id="res-combo">0</b></div>
+      <div id="res-reason" class="reason"></div>
+      <button class="btn ad" id="btn-ad-double">📺 看广告翻倍金币（模拟）</button>
+      <button class="btn primary" id="btn-revive">💚 复活一次（继续本局）</button>
+      <button class="btn primary" id="btn-next">下一关 →</button>
+      <button class="btn" id="btn-again">再来一局</button>
+      <button class="btn" id="btn-home">返回主界面</button>
+    </div>
+  </div>
+</div>
+
+<script src="src/logic.js"></script>
+<script src="src/render.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
